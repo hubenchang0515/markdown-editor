@@ -39,6 +39,64 @@ async function urlToBase64(url:string): Promise<string|null> {
   }
 }
 
+/** Mermaid 首次使用时才动态加载，避免拖慢编辑器启动 */
+let mermaidLoader: Promise<typeof import("mermaid")> | null = null;
+/** 缓存已渲染的图表，源码未变化时无需重复渲染 */
+const mermaidCache = new Map<string, string>();
+/** 串行化 Mermaid 渲染，避免全局主题配置互相覆盖 */
+let mermaidQueue: Promise<unknown> = Promise.resolve();
+
+function getMermaid() {
+    if (!mermaidLoader) {
+        mermaidLoader = import("mermaid");
+    }
+    return mermaidLoader;
+}
+
+function hashString(text: string) {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+        hash ^= text.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(36);
+}
+
+function isMermaid(lang?: string) {
+    return lang?.trim().split(/\s+/)[0].toLowerCase() === "mermaid";
+}
+
+/** Mermaid 代码块在渲染阶段携带的结果 */
+interface MermaidToken extends Tokens.Code {
+    mermaidSvg?: string;
+    mermaidError?: string;
+}
+
+async function renderMermaid(source: string, dark: boolean) {
+    const cacheKey = `${dark ? "dark" : "light"}:${source}`;
+    const cached = mermaidCache.get(cacheKey);
+    if (cached) return cached;
+
+    // Mermaid 的主题是全局配置，串行执行避免浅色/深色同时渲染时串色
+    const job = mermaidQueue.then(async () => {
+        const { default: mermaid } = await getMermaid();
+        mermaid.initialize({
+            startOnLoad: false,
+            // 严格模式会净化图表中的 HTML，避免分享链接中的内容执行脚本
+            securityLevel: "strict",
+            suppressErrorRendering: true,
+            theme: dark ? "dark" : "default",
+        });
+
+        const { svg } = await mermaid.render(`mermaid-${hashString(cacheKey)}`, source);
+        mermaidCache.set(cacheKey, svg);
+        return svg;
+    });
+
+    mermaidQueue = job.catch(() => undefined);
+    return job;
+}
+
 function styleToString(style?: CSSProperties): string {
     if (!style) return "";
     return Object.entries(style)
@@ -84,7 +142,7 @@ function setLineNumber(tokens:Token[], start:number=1) {
     return tokens;
 }
 
-function createExt(theme?:Theme) {
+function createExt(theme?:Theme, dark:boolean = false) {
     const ext: MarkedExtension = {
         gfm: true,
         async: true,
@@ -106,6 +164,16 @@ function createExt(theme?:Theme) {
                     }
                 } else {
                     token.href = await urlToBase64(href);
+                }
+            }
+
+            // Mermaid 图表在 token 阶段渲染为 SVG，渲染失败时保留源码
+            if (token.type === "code" && isMermaid((token as Tokens.Code).lang)) {
+                const code = token as MermaidToken;
+                try {
+                    code.mermaidSvg = await renderMermaid(code.text, dark);
+                } catch (error) {
+                    code.mermaidError = error instanceof Error ? error.message : String(error);
                 }
             }
         },
@@ -176,9 +244,24 @@ function createExt(theme?:Theme) {
             },
 
             code(token) {
+                const line = (token as any).line;
+
+                // 已渲染的 Mermaid 图表
+                const mermaid = token as MermaidToken;
+                const svg = mermaid.mermaidSvg;
+                if (svg) {
+                    return `<div class="line-${line} mermaid-diagram" style="margin:20px 0;text-align:center;overflow:auto;">${svg}</div>`;
+                }
+
+                // 渲染失败时显示错误信息和图表源码，方便定位语法问题
+                const error = mermaid.mermaidError;
+                if (error !== undefined) {
+                    const message = `<p style="margin:0 0 8px;color:#dc2626;font-size:0.875rem;">Mermaid 渲染失败：${escapeHTML(error)}</p>`;
+                    return `<div class="line-${line}">${message}<pre class="highlight" style="${styleToString(theme?.pre)}"><code>${escapeHTML(token.text)}</code></pre></div>`;
+                }
+
                 // 无语言或未知语言时直接转义，避免代码中的 </> 被当成 HTML 解析
                 const code = token.lang ? highlight(token.text, token.lang) : escapeHTML(token.text);
-                const line = (token as any).line;
                 return `<pre class="line-${line} highlight ${escapeAttribute(token.lang ?? '')}" style="${styleToString(theme?.pre)}"><code>${code}</code></pre>`;
             },
 
@@ -222,8 +305,8 @@ function createExt(theme?:Theme) {
     return ext;
 }
 
-export async function render(markdown:string, theme?:Theme) {
+export async function render(markdown:string, theme?:Theme, dark:boolean = false) {
     const marked = new Marked();
-    marked.use(createExt(theme));
+    marked.use(createExt(theme, dark));
     return await marked.parse(markdown, {async:true});
 }

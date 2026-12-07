@@ -78,8 +78,8 @@ function App() {
 
     // 渲染
     useEffect(() => {
-        render(raw, currentTheme).then(html => setHtml(html));
-    }, [raw, currentTheme]);
+        render(raw, currentTheme, dark).then(html => setHtml(html));
+    }, [raw, currentTheme, dark]);
 
     // 预览界面自动滚动
     const scrollToLine = useCallback((line:number) => {
@@ -217,7 +217,7 @@ function App() {
             if (isCtrlPressed && event.key === 's') {
                 event.preventDefault();
                 event.stopPropagation();
-                render(raw, currentTheme).then(html => setHtml(html));
+                render(raw, currentTheme, dark).then(html => setHtml(html));
             }
         };
 
@@ -229,7 +229,7 @@ function App() {
             window.removeEventListener('keydown', handleKeyDown);
             iframeRef.current?.contentWindow?.removeEventListener('keydown', handleKeyDown);
         };
-    }, [raw, currentTheme]);
+    }, [raw, currentTheme, dark]);
 
     // 初始化
     useEffect(() => {
