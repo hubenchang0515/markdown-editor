@@ -13,5 +13,5 @@ export default defineConfig({
     }),
     sitemapPlugin(),
   ],
-  base: "markdown-editor"
+  base: "/markdown-editor"
 })

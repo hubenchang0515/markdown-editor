@@ -298,8 +298,10 @@ function App() {
             >
                 <input ref={inputRef} type="file" style={{display:'none'}}/>
                 <QrCodeDialog open={openQrCodeDialog} onConfirm={insertQrCode} onCancel={()=>setOpenQrCodeDialog(false)}/>
-                <div style={{display:readonly?'none':'block'}}>
-                    <Button onClick={openFile}>打开</Button>
+                <div>
+                    <span style={{display:readonly?'none':'inline'}}>
+                        <Button onClick={openFile}>打开</Button>
+                    </span>
                     <Button onClick={saveFile}>保存</Button>
                 </div>
                 <div style={{display:readonly?'none':'block'}}>
